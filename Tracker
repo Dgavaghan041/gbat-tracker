@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>2026 GBAT Travel Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Segoe UI,sans-serif;background:#f0f3fa;min-height:100vh;padding:14px}
+.header{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.title{background:#1a3c6e;color:#fff;padding:8px 20px;border-radius:6px;font-weight:700;font-size:17px}
+.subtitle{font-size:12px;color:#666;flex:1}
+.btn{border:none;border-radius:6px;padding:8px 14px;font-weight:700;font-size:13px;cursor:pointer;color:#fff}
+.btn-green{background:#2e7d32}.btn-blue{background:#1565c0}
+.cards{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.card{background:#fff;border-radius:8px;padding:9px 16px;box-shadow:0 1px 4px rgba(0,0,0,.07);min-width:130px}
+.card-label{font-size:10px;color:#888}
+.card-value{font-size:18px;font-weight:700}
+.tabs{display:flex;gap:4px}
+.tab{padding:7px 20px;border:none;border-radius:6px 6px 0 0;cursor:pointer;font-weight:600;font-size:13px}
+.tab.active{background:#fff;color:#1a3c6e}
+.tab.inactive{background:#d5dbe8;color:#555}
+.panel{background:#fff;border-radius:0 8px 8px 8px;box-shadow:0 1px 4px rgba(0,0,0,.07);padding:14px}
+.filters{display:flex;gap:10px;margin-bottom:10px;flex-wrap:wrap;align-items:center}
+.filters input.search,.filters select{padding:5px 8px;border:1px solid #ccc;border-radius:4px;font-size:12px}
+.filters input.search{width:180px}
+.count{font-size:11px;color:#888}
+.tbl-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{padding:4px 5px;text-align:right;border:1px solid #c8d0e0;font-size:11px;background:#1a3c6e;color:#fff;font-weight:600;white-space:nowrap}
+th.left{text-align:left}
+th.dark{background:#0d2a4e}
+td{padding:3px 5px;border:1px solid #e0e5f0;font-size:11px;text-align:right;white-space:nowrap}
+td.left{text-align:left;font-weight:500}
+td.center{text-align:center}
+tr.even{background:#f7f9ff}
+tr.odd{background:#fff}
+tr.total-row td{background:#dde3f0;font-weight:700}
+input.actual{width:72px;text-align:right;border:1px solid #ccc;border-radius:3px;padding:3px 4px;font-size:11px;background:transparent}
+input.actual:focus{outline:2px solid #1a3c6e;background:#fff}
+.footer{margin-top:10px;font-size:10px;color:#999}
+.status-open{color:#e65100;font-weight:600;font-size:10px}
+.status-leave{color:#6a1099;font-weight:600;font-size:10px}
+.status-realloc{color:#0277bd;font-weight:600;font-size:10px}
+.status-soon{color:#b71c1c;font-weight:600;font-size:10px}
+.green{color:#2e7d32}.red{color:#c62828}
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="title">2026 GBAT Travel Tracker</div>
+  <div class="subtitle">Lilly · Media Portfolio &amp; Partnerships · Lina Polimeni's Org</div>
+  <button class="btn btn-green" onclick="exportSheet('team')">⬇ Export Team CSV</button>
+  <button class="btn btn-blue" onclick="exportSheet('agency')">⬇ Export Agency CSV</button>
+  <button class="btn" style="background:#6a1099" onclick="exportExcel()">⬇ Export Full Excel</button>
+</div>
+
+<div class="cards" id="cards"></div>
+
+<div class="tabs">
+  <button class="tab active" id="tab-team" onclick="switchTab('team')">Team Travel</button>
+  <button class="tab inactive" id="tab-agency" onclick="switchTab('agency')">Agency Travel POs</button>
+</div>
+
+<div class="panel">
+  <div id="team-panel">
+    <div class="filters">
+      <input type="text" class="search" id="search" placeholder="🔍 Search name..." oninput="applyFilters()"/>
+      <select id="filter-loc" onchange="applyFilters()">
+        <option>All</option><option>Indy</option><option>Remote</option>
+      </select>
+      <select id="filter-level" onchange="applyFilters()"></select>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="tbl-wrap">
+      <table id="team-table"></table>
+    </div>
+  </div>
+  <div id="agency-panel" style="display:none">
+    <div class="tbl-wrap">
+      <table id="agency-table"></table>
+    </div>
+  </div>
+</div>
+<div class="footer">* Budgets based on Proposed Budget-2 by level/location. January actuals pre-loaded. Variance = Budget − Actuals YTD.</div>
+
+<script>
+const MONTHS = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+const LB = {
+  "B4-2":{i:0,r:0},"M4-2":{i:36000,r:36000},"M4":{i:36000,r:36000},"M5":{i:85000,r:85000},
+  "P1":{i:1500,r:6000},"P2":{i:1500,r:6000},"P3":{i:1500,r:6000},"P3-2":{i:1500,r:6000},
+  "P4":{i:1500,r:6000},"P4-2":{i:1500,r:6000},"P5":{i:11500,r:16000},"P5-2":{i:11500,r:16000},
+  "P6":{i:36000,r:36000},"cntrct":{i:1500,r:6000},"On Reallocation":{i:0,r:0}
+};
+function getBudget(level,loc){const l=LB[level];if(!l)return 0;return loc==="Indy"?l.i:l.r;}
+function fmt(n){return"$"+Number(n||0).toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:0});}
+function totalActual(a){return MONTHS.reduce((s,m)=>s+(parseFloat(a[m])||0),0);}
+function statusClass(s){
+  if(s==="Open Role") return "status-open";
+  if(s==="On Leave") return "status-leave";
+  if(s==="On Reallocation") return "status-realloc";
+  if(s==="Soon to be Open Role") return "status-soon";
+  return "";
+}
+
+const RAW=[
+  ["Lina Polimeni","Indy","M5","",15512.48],["Naomi Scheifinger","Indy","B4-2","",0],
+  ["Lindsay Day","Remote","P3-2","On Leave",0],["Paola Mendoza","Indy","P1","",0],
+  ["Tonya Fenske","Indy","P5-2","",0],["Laura Panik","Remote","P5","",834.19],
+  ["Holly McGowan","Indy","P5","",0],["Jenny Taylor","Remote","On Reallocation","On Reallocation",0],
+  ["Caroline Sanderson","Indy","P4","",0],["Alli Perkins","Indy","P4-2","",0],
+  ["Henry Crook","Remote","P4","",0],["Daniel Gavaghan","Indy","P2","",0],
+  ["Angela Angerami","Remote","P4","",294.50],["Molly Hudlow","Remote","P4","",0],
+  ["Claudia Casas","Remote","P4","",0],["Patrick Donovan","Remote","P2","",0],
+  ["Leandra Vazquez","Indy","P1","",0],["Tania Cameron","Remote","P4","",0],
+  ["AJ McIver","Remote","On Reallocation","On Reallocation",0],["Reagan Houk","Indy","P4","",0],
+  ["Klayton Tichenor","Indy","P1","",0],["Sarah Forhan","Indy","P4","",0],
+  ["Veronica Aguirre","Remote","P3","",1200.80],["Megan Biondi Cooke","Remote","P4","",0],
+  ["Arianne Henion","Remote","P4","",0],["Darryle Bajomo","Remote","P4","",0],
+  ["Sydney Norwalk","Indy","P4","",0],["Serin Cormany","Remote","P3","",0],
+  ["Amber Bridgeman","Indy","P3","",0],["Tom Nowlin","Indy","P6","",0],
+  ["Amy Meadows","Indy","M4-2","",11933.29],["Sarah Glasson","Remote","P5","",0],
+  ["Megan Suttile","Indy","P6","",3371.76],["Subha Modur","Remote","P5","",0],
+  ["Coby Short","Remote","P5","",878.70],["Erica Watkins","Indy","P5","",120.20],
+  ["Lucia McBroom","Indy","P5","",0],["Angele Russell","Remote","P5","",1072.84],
+  ["Marc Mazarin","Indy","P5","",1365.16],["William Colbert","Indy","P3","Soon to be Open Role",0],
+  ["Katy Kenny","Indy","P4","On Leave",0],["Dave Theibert","Indy","P4","",0],
+  ["Sarah Graham","Remote","P4","",0],["Ava Cassel","Indy","P1","",-3.63],
+  ["Kelly Skinner","Indy","P4","",0],["Becky Wardzala","Indy","P5","",0],
+  ["Kyle Cooper","Remote","P4","",228.89],["Paulina Tomsia","Remote","P5","",1616.86],
+  ["Katie Matis","Indy","P5","",0],["Aridia Polanco","Remote","P4","",0],
+  ["Alex Lund","Remote","P4","",0],["Jessica Voss","Remote","P4","",0],
+  ["Moreen Afergan","Remote","P4","",0],["Nicole Gallant","Remote","P4","",0],
+  ["Jennifer Tesoroni","Remote","P4","",0],["Alfonso Colin","Indy","P4","",0],
+  ["Elle Radke","Indy","P5","",0],["Shaun Rudy","Indy","P5","",0],
+  ["Lauren LaCorazza","Indy","P4","",0],["Madeline Storie","Indy","P4-2","",388.19],
+  ["Christine Gensinger","Remote","P4","",0],["Dan Shaughnessy","Remote","P4","",0],
+  ["Julie Gogan","Remote","P4","",0],["Jeana D'Alonzo","Remote","P4","",0],
+  ["Elyssa Gibbons","Indy","P4","",0],["Kiyoka Yahaba","Indy","P2","",0],
+  ["Feroz Sarkari","Remote","P4","",0],["Rebecca Bamforth","Indy","P2","",0],
+  ["Lauren Spears","Indy","P4","On Leave",0],["Megan Reams","Indy","P4","",0],
+  ["Amber Chatman","Indy","P5","",0],["Diksha Idnani","Remote","P5-2","",0],
+  ["Daniela Melo","Indy","P1","",0],["Curtis White","Indy","P3","",0],
+  ["Britt Williams","Indy","On Reallocation","On Reallocation",0],["Antonia Collins","Indy","P4","",0],
+  ["Karla Cruz","Remote","P4","",0],["Molly Kuenzli","Remote","P4","",0],
+  ["Jordan Bustabad","Remote","P2","",0],["Jared Hay","Indy","P4","",0],
+  ["Snghyun Byon","Remote","On Reallocation","On Reallocation",0],["Selim Ayyildiz","Remote","P4","",0],
+  ["AVP Marketing Masterbrand","Indy","M4","Open Role",0],
+  ["AVP Intl Marketing Campaigns","Indy","M4","Open Role",0],
+  ["P1-3: Open","Remote","P1","Open Role",0],["P5 Open","Indy","P5","Open Role",0],
+];
+
+let members = RAW.map((r,i)=>({
+  id:i, name:r[0], location:r[1], level:r[2], status:r[3],
+  budget:getBudget(r[2],r[1]),
+  actuals:Object.fromEntries(MONTHS.map((m,j)=>[m,j===0&&r[4]?r[4]:""]))
+}));
+
+let agencies = [
+  {id:0,agency:"PA/PHM",poNumber:"",budget:15000,actuals:Object.fromEntries(MONTHS.map((m,i)=>[m,i===0?12959.29:""]))},
+  {id:1,agency:"CMI",poNumber:"",budget:60000,actuals:Object.fromEntries(MONTHS.map(m=>[m,""]))},
+  {id:2,agency:"OS",poNumber:"4200604734",budget:100000,actuals:Object.fromEntries(MONTHS.map(m=>[m,""]))},
+  {id:3,agency:"2026 Athlete-Agent T&E",poNumber:"4200603946",budget:75000,actuals:Object.fromEntries(MONTHS.map(m=>[m,""]))},
+  {id:4,agency:"WK",poNumber:"",budget:30000,actuals:Object.fromEntries(MONTHS.map(m=>[m,0]))},
+  {id:5,agency:"MediaSense",poNumber:"4200543904",budget:15000,actuals:Object.fromEntries(MONTHS.map(m=>[m,0]))},
+];
+
+let filteredIds = members.map(r=>r.id);
+let currentTab = "team";
+
+// ── Update a member actual from input, then refresh only the affected cells ──
+function onMemberInput(id, month, val) {
+  members[id].actuals[month] = val;
+  refreshMemberRow(id);
+  refreshTeamTotalsRow();
+  renderCards();
+}
+
+function onAgencyInput(id, month, val) {
+  agencies[id].actuals[month] = val;
+  refreshAgencyRow(id);
+  refreshAgencyTotalsRow();
+  renderCards();
+}
+
+function refreshMemberRow(id) {
+  const r = members[id];
+  const tot = totalActual(r.actuals);
+  const vari = (r.budget||0) - tot;
+  const row = document.querySelector(`tr[data-member-id="${id}"]`);
+  if (!row) return;
+  row.querySelector('.cell-total').textContent = fmt(tot);
+  const varCell = row.querySelector('.cell-var');
+  varCell.textContent = fmt(vari);
+  varCell.className = 'cell-var ' + (vari>=0?'green':'red');
+}
+
+function refreshAgencyRow(id) {
+  const r = agencies[id];
+  const tot = totalActual(r.actuals);
+  const vari = r.budget - tot;
+  const row = document.querySelector(`tr[data-agency-id="${id}"]`);
+  if (!row) return;
+  row.querySelector('.cell-total').textContent = fmt(tot);
+  const varCell = row.querySelector('.cell-var');
+  varCell.textContent = fmt(vari);
+  varCell.className = 'cell-var ' + (vari>=0?'green':'red');
+}
+
+function refreshTeamTotalsRow() {
+  const filtered = members.filter(r=>filteredIds.includes(r.id));
+  const totB = filtered.reduce((s,r)=>s+r.budget,0);
+  const totA = filtered.reduce((s,r)=>s+totalActual(r.actuals),0);
+  const trow = document.getElementById('team-total-row');
+  if(!trow) return;
+  trow.querySelector('.tot-budget').textContent = fmt(totB);
+  MONTHS.forEach(m=>{
+    const el = trow.querySelector(`.tot-${m}`);
+    if(el) el.textContent = fmt(filtered.reduce((s,r)=>s+(parseFloat(r.actuals[m])||0),0));
+  });
+  trow.querySelector('.tot-total').textContent = fmt(totA);
+  const varEl = trow.querySelector('.tot-var');
+  varEl.textContent = fmt(totB-totA);
+  varEl.className = 'tot-var '+(totB-totA>=0?'green':'red');
+}
+
+function refreshAgencyTotalsRow() {
+  const ab=agencies.reduce((s,r)=>s+r.budget,0);
+  const aa=agencies.reduce((s,r)=>s+totalActual(r.actuals),0);
+  const trow=document.getElementById('agency-total-row');
+  if(!trow) return;
+  MONTHS.forEach(m=>{
+    const el=trow.querySelector(`.tot-${m}`);
+    if(el) el.textContent=fmt(agencies.reduce((s,r)=>s+(parseFloat(r.actuals[m])||0),0));
+  });
+  trow.querySelector('.tot-total').textContent=fmt(aa);
+  const varEl=trow.querySelector('.tot-var');
+  varEl.textContent=fmt(ab-aa);
+  varEl.className='tot-var '+(ab-aa>=0?'green':'red');
+}
+
+// ── Full renders (called once on init or filter change) ──
+function renderTeam() {
+  const filtered = members.filter(r=>filteredIds.includes(r.id));
+  document.getElementById('count').textContent = `Showing ${filtered.length} of ${members.length} members`;
+
+  const hdr = `<thead><tr>
+    <th class="left" style="min-width:165px">Name</th>
+    <th style="min-width:50px">Loc</th><th style="min-width:75px">Level</th>
+    <th style="min-width:110px">Status</th><th style="min-width:80px">Budget</th>
+    ${MONTHS.map(m=>`<th style="min-width:80px">${m}</th>`).join('')}
+    <th class="dark" style="min-width:80px">TOTAL</th><th class="dark" style="min-width:80px">VAR</th>
+  </tr></thead>`;
+
+  const rows = filtered.map((r,i)=>{
+    const tot=totalActual(r.actuals), vari=(r.budget||0)-tot;
+    return `<tr data-member-id="${r.id}" class="${i%2===0?'even':'odd'}">
+      <td class="left">${r.name}</td>
+      <td class="center">${r.location}</td>
+      <td class="center">${r.level}</td>
+      <td class="center"><span class="${statusClass(r.status)}">${r.status||''}</span></td>
+      <td style="font-weight:600">${fmt(r.budget)}</td>
+      ${MONTHS.map(m=>`<td style="padding:2px"><input class="actual" type="number" value="${r.actuals[m]||''}" placeholder="0" oninput="onMemberInput(${r.id},'${m}',this.value)"/></td>`).join('')}
+      <td class="cell-total" style="font-weight:700">${fmt(tot)}</td>
+      <td class="cell-var ${vari>=0?'green':'red'}" style="font-weight:700">${fmt(vari)}</td>
+    </tr>`;
+  }).join('');
+
+  const totB=filtered.reduce((s,r)=>s+r.budget,0);
+  const totA=filtered.reduce((s,r)=>s+totalActual(r.actuals),0);
+  const totRow=`<tr id="team-total-row" class="total-row">
+    <td class="left" colspan="4">TOTAL (filtered)</td>
+    <td class="tot-budget">${fmt(totB)}</td>
+    ${MONTHS.map(m=>`<td class="tot-${m}">${fmt(filtered.reduce((s,r)=>s+(parseFloat(r.actuals[m])||0),0))}</td>`).join('')}
+    <td class="tot-total">${fmt(totA)}</td>
+    <td class="tot-var ${totB-totA>=0?'green':'red'}">${fmt(totB-totA)}</td>
+  </tr>`;
+
+  document.getElementById('team-table').innerHTML = hdr+`<tbody>${rows}${totRow}</tbody>`;
+}
+
+function renderAgency() {
+  const hdr=`<thead><tr>
+    <th class="left" style="min-width:160px">Agency</th>
+    <th style="min-width:100px">PO Number</th><th style="min-width:80px">Budget</th>
+    ${MONTHS.map(m=>`<th style="min-width:80px">${m}</th>`).join('')}
+    <th class="dark" style="min-width:80px">TOTAL</th><th class="dark" style="min-width:80px">VAR</th>
+  </tr></thead>`;
+  const rows=agencies.map((r,i)=>{
+    const tot=totalActual(r.actuals),vari=r.budget-tot;
+    return `<tr data-agency-id="${r.id}" class="${i%2===0?'even':'odd'}">
+      <td class="left">${r.agency}</td><td class="left">${r.poNumber}</td>
+      <td style="font-weight:600">${fmt(r.budget)}</td>
+      ${MONTHS.map(m=>`<td style="padding:2px"><input class="actual" type="number" value="${r.actuals[m]||''}" placeholder="0" oninput="onAgencyInput(${r.id},'${m}',this.value)"/></td>`).join('')}
+      <td class="cell-total" style="font-weight:700">${fmt(tot)}</td>
+      <td class="cell-var ${vari>=0?'green':'red'}" style="font-weight:700">${fmt(vari)}</td>
+    </tr>`;
+  }).join('');
+  const ab=agencies.reduce((s,r)=>s+r.budget,0),aa=agencies.reduce((s,r)=>s+totalActual(r.actuals),0);
+  const totRow=`<tr id="agency-total-row" class="total-row">
+    <td class="left" colspan="2">TOTAL</td><td class="tot-budget">${fmt(ab)}</td>
+    ${MONTHS.map(m=>`<td class="tot-${m}">${fmt(agencies.reduce((s,r)=>s+(parseFloat(r.actuals[m])||0),0))}</td>`).join('')}
+    <td class="tot-total">${fmt(aa)}</td>
+    <td class="tot-var ${ab-aa>=0?'green':'red'}">${fmt(ab-aa)}</td>
+  </tr>`;
+  document.getElementById('agency-table').innerHTML=hdr+`<tbody>${rows}${totRow}</tbody>`;
+}
+
+function renderCards(){
+  const tb=members.reduce((s,r)=>s+r.budget,0);
+  const ta=members.reduce((s,r)=>s+totalActual(r.actuals),0);
+  const ab=agencies.reduce((s,r)=>s+r.budget,0);
+  const aa=agencies.reduce((s,r)=>s+totalActual(r.actuals),0);
+  const cards=[
+    {l:"Team Budget",v:fmt(tb),c:"#1a3c6e"},
+    {l:"Team Actuals YTD",v:fmt(ta),c:"#2e7d32"},
+    {l:"Team Variance",v:fmt(tb-ta),c:tb-ta>=0?"#2e7d32":"#c62828"},
+    {l:"Agency Budget",v:fmt(ab),c:"#1a3c6e"},
+    {l:"Agency Actuals",v:fmt(aa),c:"#2e7d32"},
+    {l:"Agency Variance",v:fmt(ab-aa),c:ab-aa>=0?"#2e7d32":"#c62828"},
+  ];
+  document.getElementById('cards').innerHTML=cards.map(c=>
+    `<div class="card"><div class="card-label">${c.l}</div><div class="card-value" style="color:${c.c}">${c.v}</div></div>`
+  ).join('');
+}
+
+function applyFilters(){
+  const s=document.getElementById('search').value.toLowerCase();
+  const loc=document.getElementById('filter-loc').value;
+  const lv=document.getElementById('filter-level').value;
+  filteredIds=members.filter(r=>{
+    if(loc!=='All'&&r.location!==loc) return false;
+    if(lv!=='All'&&r.level!==lv) return false;
+    if(s&&!r.name.toLowerCase().includes(s)) return false;
+    return true;
+  }).map(r=>r.id);
+  renderTeam();
+}
+
+function switchTab(t){
+  currentTab=t;
+  document.getElementById('team-panel').style.display=t==='team'?'':'none';
+  document.getElementById('agency-panel').style.display=t==='agency'?'':'none';
+  document.getElementById('tab-team').className='tab '+(t==='team'?'active':'inactive');
+  document.getElementById('tab-agency').className='tab '+(t==='agency'?'active':'inactive');
+  if(t==='agency') renderAgency();
+}
+
+function exportSheet(type){
+  let header,data;
+  if(type==='team'){
+    header=["Name","Location","Level","Status","Budget",...MONTHS,"TOTAL","VARIANCE"];
+    data=members.map(r=>{const t=totalActual(r.actuals);return[r.name,r.location,r.level,r.status,r.budget,...MONTHS.map(m=>parseFloat(r.actuals[m])||0),t,(r.budget||0)-t];});
+    const b=members.reduce((s,r)=>s+r.budget,0),a=members.reduce((s,r)=>s+totalActual(r.actuals),0);
+    data.push(["TOTAL","","","",b,...MONTHS.map(m=>members.reduce((s,r)=>s+(parseFloat(r.actuals[m])||0),0)),a,b-a]);
+  } else {
+    header=["Agency","PO Number","Budget",...MONTHS,"TOTAL","VARIANCE"];
+    data=agencies.map(r=>{const t=totalActual(r.actuals);return[r.agency,r.poNumber,r.budget,...MONTHS.map(m=>parseFloat(r.actuals[m])||0),t,r.budget-t];});
+    const b=agencies.reduce((s,r)=>s+r.budget,0),a=agencies.reduce((s,r)=>s+totalActual(r.actuals),0);
+    data.push(["TOTAL","",b,...MONTHS.map(m=>agencies.reduce((s,r)=>s+(parseFloat(r.actuals[m])||0),0)),a,b-a]);
+  }
+  const csv=[header,...data].map(row=>row.map(v=>{const s=String(v??"");return s.includes(",")||s.includes('"')?`"${s.replace(/"/g,'""')}"`:s;}).join(",")).join("\n");
+  const blob=new Blob([csv],{type:"text/csv"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+  a.download=type==='team'?"2026_GBAT_Team_Travel.csv":"2026_GBAT_Agency_Travel.csv";a.click();
+}
+
+function exportExcel(){
+  const wb=XLSX.utils.book_new();
+  const th=["Name","Location","Level","Status","Budget",...MONTHS,"TOTAL","VARIANCE"];
+  const td=members.map(r=>{const t=totalActual(r.actuals);return[r.name,r.location,r.level,r.status,r.budget,...MONTHS.map(m=>parseFloat(r.actuals[m])||0),t,(r.budget||0)-t];});
+  const tb=members.reduce((s,r)=>s+r.budget,0),ta=members.reduce((s,r)=>s+totalActual(r.actuals),0);
+  td.push(["TOTAL","","","",tb,...MONTHS.map(m=>members.reduce((s,r)=>s+(parseFloat(r.actuals[m])||0),0)),ta,tb-ta]);
+  const ws1=XLSX.utils.aoa_to_sheet([th,...td]);
+  ws1["!cols"]=[20,10,8,18,12,...MONTHS.map(()=>8),10,10].map(w=>({wch:w}));
+  XLSX.utils.book_append_sheet(wb,ws1,"Team Travel");
+  const ah=["Agency","PO Number","Budget",...MONTHS,"TOTAL","VARIANCE"];
+  const ad=agencies.map(r=>{const t=totalActual(r.actuals);return[r.agency,r.poNumber,r.budget,...MONTHS.map(m=>parseFloat(r.actuals[m])||0),t,r.budget-t];});
+  const ab=agencies.reduce((s,r)=>s+r.budget,0),aa=agencies.reduce((s,r)=>s+totalActual(r.actuals),0);
+  ad.push(["TOTAL","",ab,...MONTHS.map(m=>agencies.reduce((s,r)=>s+(parseFloat(r.actuals[m])||0),0)),aa,ab-aa]);
+  const ws2=XLSX.utils.aoa_to_sheet([ah,...ad]);
+  ws2["!cols"]=[20,12,12,...MONTHS.map(()=>8),10,10].map(w=>({wch:w}));
+  XLSX.utils.book_append_sheet(wb,ws2,"Agency Travel POs");
+  XLSX.writeFile(wb,"2026_GBAT_Travel_Tracker.xlsx");
+}
+
+// Sort members by level then name
+const levelOrder = l => {
+  if(l==="M5") return "00";
+  if(l==="M4-2") return "01";
+  if(l==="M4") return "02";
+  if(l.startsWith("B")) return "03"+l;
+  // P levels: sort descending by numeric value e.g. P6=40, P5-2=41, P5=42...
+  const pMap = {"P6":"40","P5-2":"41","P5":"42","P4-2":"43","P4":"44","P3-2":"45","P3":"46","P2":"47","P1":"48"};
+  if(pMap[l]) return pMap[l];
+  if(l==="On Reallocation") return "99";
+  return "90"+l;
+};
+members.sort((a,b)=>{
+  const lo=levelOrder(a.level).localeCompare(levelOrder(b.level));
+  return lo!==0?lo:a.name.localeCompare(b.name);
+});
+// Init
+const levels=["All",...Array.from(new Set(members.map(r=>r.level))).sort()];
+document.getElementById('filter-level').innerHTML=levels.map(l=>`<option>${l}</option>`).join('');
+filteredIds=members.map(r=>r.id);
+renderTeam();
+renderCards();
+</script>
+</body>
+</html>
